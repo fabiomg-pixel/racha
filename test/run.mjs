@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { computeShares, allocateByWeights } from "../js/split.js";
 import { simplifyDebts, directDebts } from "../js/ledger.js";
 import { buildPixPayload, validatePix, crc16 } from "../js/pix.js";
-import { parseBill } from "../js/parse.js";
+import { parseBill, billCheck } from "../js/parse.js";
 import { parseMoney } from "../js/money.js";
 import { urlB64ToUint8, VAPID_PUBLIC } from "../js/push.js";
 import { normalizeSupabaseUrl, normalizeEmail } from "../js/db.js";
@@ -136,6 +136,16 @@ ok("parseBill lê itens, subtotal, serviço e total", () => {
   assert.equal(r.total, 131.89);
   assert.equal(r.items[0].unitPrice, 15);                            // valor no fim = total da linha
   assert.equal(Math.round(r.items.reduce((s, i) => s + i.qty * i.unitPrice, 0) * 100), 11990);   // itens somam o subtotal impresso
+});
+ok("billCheck: soma dos itens bate com o subtotal impresso", () => {
+  const r = parseBill("2 Chopp 30,00\nPicanha 89,90\nSubtotal 119,90\nServiço 10% 11,99\nTotal 131,89");
+  assert.deepEqual(billCheck(r), { ok: true, n: 2, sum: 119.9, ref: 119.9 });
+});
+ok("billCheck: item perdido na leitura não bate; sem itens é ruim; sem total é indeterminado", () => {
+  assert.equal(billCheck(parseBill("Picanha 89,90\nSubtotal 119,90")).ok, false);
+  assert.equal(billCheck(parseBill("Total 50,00")).ok, false);
+  assert.equal(billCheck(parseBill("Chopp 15,00\nPicanha 89,90")).ok, null);
+  assert.equal(billCheck(parseBill("Chopp 15,00\nPicanha 89,90\nServiço 10% 10,49\nTotal 115,39")).ok, true);   // sem subtotal: total − serviço
 });
 ok("parseBill: linha com quantidade usa o valor final como total da linha", () => {
   const r = parseBill(["Picanha           98,00", "Bolinho de feijoada 62,00", "2 Caipirinha      56,00",

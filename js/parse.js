@@ -58,3 +58,16 @@ export function parseBill(text){
 
   return { items, subtotal, service, total };
 }
+
+// Confere uma leitura: a soma dos itens bate com o subtotal impresso (ou com total − serviço)?
+// ok: true = bate · false = não bate ou nada lido · null = não há valor impresso pra comparar
+export function billCheck(r){
+  const items = r?.items || [];
+  const sum = Math.round(items.reduce((s, it) => s + (Number(it.qty) || 1) * (Number(it.unitPrice) || 0), 0) * 100) / 100;
+  if(!items.length) return { ok: false, n: 0, sum, ref: null };
+  let ref = r.subtotal > 0 ? r.subtotal : null;
+  if(ref == null && r.total > 0) ref = Math.round((r.total - (r.service?.amount || 0)) * 100) / 100;
+  if(ref == null) return { ok: null, n: items.length, sum, ref };
+  const close = Math.abs(sum - ref) <= 0.05 || (r.total > 0 && Math.abs(sum - r.total) <= 0.05);
+  return { ok: close, n: items.length, sum, ref };
+}

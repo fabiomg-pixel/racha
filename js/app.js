@@ -8,12 +8,13 @@ import { ocrImage, ocrConfigured, ocrError, fileToImage } from "./ocr.js";
 import { computeShares, allocateByWeights } from "./split.js";
 import { simplifyDebts, netFromRows } from "./ledger.js";
 import { buildPixPayload } from "./pix.js";
-import { parseBill } from "./parse.js";
+import { parseBill, billCheck } from "./parse.js";
+import { localOCR } from "./ocr-local.js";
 import { pushStatus, enablePush, disablePush } from "./push.js";
 import { parseMoney, brl } from "./money.js";
 import { buildExpense, entryNet, ledgerBalances, coupleSummary, createStore, removeEntry, toRpcPayload, ledgerFromCloud, expandSeries, dueEntries, countUntil, addDays, todayISO, encodePlace, placeText, parseSeries } from "./model.js";
 
-const APP_VERSION = "v33";   // acompanha o CACHE de sw.js: suba os dois juntos. Aparece ao lado do logo pra saber o que carregou.
+const APP_VERSION = "v38";   // acompanha o CACHE de sw.js: suba os dois juntos. Aparece ao lado do logo pra saber o que carregou.
 const $ = s => document.querySelector(s);
 const app = $("#app");
 if($("#appVer")) $("#appVer").textContent = APP_VERSION;
@@ -1966,7 +1967,6 @@ function normalizeParsed(json){
   };
 }
 function wantPhoto(kind){
-  if(!ocrConfigured()){ toast("Configure o OCR (chave da API) em ⚙"); openCfg(); return; }
   if(kind === "cam") openCamera(); else pickPhoto("#galInput");
 }
 function pickPhoto(sel){ const inp = $(sel); inp.value = ""; inp.onchange = async () => { if(inp.files?.[0]) await processImage(await fileToImageSafe(inp.files[0])); }; inp.click(); }
@@ -1992,9 +1992,59 @@ function attachReceipt(){
   inp.onchange = async () => { const f = inp.files?.[0]; if(!f) return; try{ DRAFT.receipt = await fileToReceipt(f); paintNewExpense(); }catch(_){ toast("Imagem inválida"); } };
   inp.click();
 }
+// Foto da conta: lê primeiro NO APARELHO (grátis, Tesseract). Mostra o texto lido pra conferir;
+// se ficou ruim, "Ler com IA" manda a mesma foto pro Claude (gasta tokens, precisa da chave em ⚙).
 async function processImage(img){
   if(!img) return;
-  const dlg = document.createElement("dialog"); dlg.innerHTML = `<div class="dlg-bd" style="text-align:center"><div class="spin"></div><p class="mut sm">Lendo a foto…</p></div>`;
+  const dlg = document.createElement("dialog");
+  dlg.innerHTML = `<div class="dlg-bd" style="text-align:center"><div class="spin"></div><p class="mut sm" id="piMsg">Lendo a foto no aparelho…</p></div>`;
+  document.body.appendChild(dlg); dlg.showModal();
+  const msg = dlg.querySelector("#piMsg");
+  let text = null;
+  const step = st => /recogniz/.test(st) ? "Lendo a foto no aparelho…" : "Preparando o leitor gratuito…";
+  try{ text = await localOCR(img, (st, p) => { msg.textContent = `${step(st)} ${Math.round((p || 0) * 100)}%`; }); }
+  catch(e){ console.error("[Racha OCR local]", e); }
+  dlg.close(); dlg.remove();
+  if(text === null){
+    if(ocrConfigured()){ toast("Leitor gratuito indisponível — lendo com IA"); return aiRead(img); }
+    toast("Não consegui carregar o leitor gratuito (precisa de internet na 1ª vez).", 6000); return;
+  }
+  reviewRead(img, text);
+}
+function checkLine(c){
+  if(!c.n) return { cls: "bad", txt: "Não encontrei itens com preço nesta leitura." };
+  const it = `${c.n} ${c.n === 1 ? "item" : "itens"}, soma ${brl(c.sum)}`;
+  if(c.ok === true) return { cls: "good", txt: `✓ ${it} — bate com a conta.` };
+  if(c.ok === false) return { cls: "bad", txt: `⚠ ${it}, mas a conta diz ${brl(c.ref)}. Corrija o texto ou leia com IA.` };
+  return { cls: "", txt: `${it}. Não achei o subtotal/total pra conferir.` };
+}
+function reviewRead(img, text){
+  const dlg = document.createElement("dialog"); document.body.appendChild(dlg);
+  const ai = ocrConfigured();
+  dlg.innerHTML = `<div class="dlg-bd"><h2>Conferir a leitura</h2>
+    <p class="sm" id="rrChk" style="margin:0 0 10px"></p>
+    <textarea id="rrTxt" rows="10" spellcheck="false" style="font-family:ui-monospace,monospace;font-size:13px"></textarea>
+    <p class="sm mut" style="margin:6px 0 0">Lido no aparelho, sem custo. Dá pra corrigir o texto: um item por linha, preço no fim.</p>
+    <div class="row" style="margin-top:12px;flex-wrap:wrap;gap:8px">
+      <button class="btn grow" id="rrOk">Usar</button>
+      <button class="btn sec grow" id="rrAi">✨ Ler com IA</button>
+      <button class="btn sec" id="rrCancel">Cancelar</button></div>
+    ${ai ? "" : `<p class="sm mut" style="margin:8px 0 0">A leitura com IA precisa da chave Anthropic em ⚙.</p>`}</div>`;
+  dlg.showModal();
+  const ta = dlg.querySelector("#rrTxt"), chk = dlg.querySelector("#rrChk");
+  const paint = () => { const c = checkLine(billCheck(parseBill(ta.value))); chk.textContent = c.txt; chk.className = "sm " + (c.cls === "good" ? "banner ok" : c.cls === "bad" ? "banner warn" : "mut"); };
+  ta.value = text.replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim(); paint();
+  ta.oninput = paint;
+  const close = () => { dlg.close(); dlg.remove(); };
+  dlg.querySelector("#rrCancel").onclick = close;
+  dlg.querySelector("#rrOk").onclick = () => { const r = parseBill(ta.value); close(); if(ITEM_SINK) ITEM_SINK(normalizeParsed(r)); };
+  dlg.querySelector("#rrAi").onclick = () => {
+    if(!ocrConfigured()){ close(); toast("Informe a chave Anthropic pra ler com IA"); openCfg(); return; }
+    close(); aiRead(img);
+  };
+}
+async function aiRead(img){
+  const dlg = document.createElement("dialog"); dlg.innerHTML = `<div class="dlg-bd" style="text-align:center"><div class="spin"></div><p class="mut sm">Lendo a foto com IA…</p></div>`;
   document.body.appendChild(dlg); dlg.showModal();
   try{ const json = await ocrImage(img.data, img.media); if(ITEM_SINK) ITEM_SINK(normalizeParsed(json)); }
   catch(e){ toast(ocrError(e), 6000); }
