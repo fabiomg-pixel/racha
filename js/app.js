@@ -13,7 +13,7 @@ import { pushStatus, enablePush, disablePush } from "./push.js";
 import { parseMoney, brl } from "./money.js";
 import { buildExpense, entryNet, ledgerBalances, coupleSummary, createStore, removeEntry, toRpcPayload, ledgerFromCloud, expandSeries, dueEntries, countUntil, addDays, todayISO, encodePlace, placeText, parseSeries } from "./model.js";
 
-const APP_VERSION = "v33";   // acompanha o CACHE de sw.js: suba os dois juntos. Aparece ao lado do logo pra saber o que carregou.
+const APP_VERSION = "v37";   // acompanha o CACHE de sw.js: suba os dois juntos. Aparece ao lado do logo pra saber o que carregou.
 const $ = s => document.querySelector(s);
 const app = $("#app");
 if($("#appVer")) $("#appVer").textContent = APP_VERSION;
