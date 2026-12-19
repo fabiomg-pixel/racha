@@ -14,7 +14,7 @@ import { pushStatus, enablePush, disablePush } from "./push.js";
 import { parseMoney, brl } from "./money.js";
 import { buildExpense, entryNet, ledgerBalances, coupleSummary, createStore, removeEntry, toRpcPayload, ledgerFromCloud, expandSeries, dueEntries, countUntil, addDays, todayISO, encodePlace, placeText, parseSeries } from "./model.js";
 
-const APP_VERSION = "v40";   // acompanha o CACHE de sw.js: suba os dois juntos. Aparece ao lado do logo pra saber o que carregou.
+const APP_VERSION = "v41";   // acompanha o CACHE de sw.js: suba os dois juntos. Aparece ao lado do logo pra saber o que carregou.
 const $ = s => document.querySelector(s);
 const app = $("#app");
 if($("#appVer")) $("#appVer").textContent = APP_VERSION;
@@ -82,7 +82,7 @@ function toast(msg, ms = 2600){
 function loading(msg = "Carregando…"){ app.innerHTML = `<div class="card" style="text-align:center"><div class="spin"></div><p class="mut sm">${esc(msg)}</p></div>`; }
 async function guard(fn, msg){ try{ return await fn(); }catch(e){ console.error(e); toast(msg || (e?.message || "Algo deu errado"), 4500); throw e; } }
 
-let ME = null, PROFILE = null, INIT_ERR = null, LIVE = null;
+let ME = null, PROFILE = null, INIT_ERR = null, AUTH_ERR = null, LIVE = null;
 let ITEM_SINK = null;   // pra onde foto/texto mandam os itens lidos (definido por cada aba)
 
 // Atualização das telas compartilhadas. O tempo real do Supabase é o caminho rápido, mas ele se perde
@@ -117,8 +117,24 @@ function adoptConfigFromLink(){
   }
   return changed;
 }
+// O Supabase devolve o erro do link de login na URL (#error=...&error_code=otp_expired&error_description=...).
+// Sem ler isso o app só voltava pra tela de login, sem dizer nada. Lê, traduz, limpa a URL e mostra no login.
+function authErrorFromUrl(){
+  const p = new URLSearchParams((location.hash.replace(/^#\/?/, "") + "&" + location.search.replace(/^\?/, "")));
+  const code = p.get("error_code"), desc = p.get("error_description"), err = p.get("error");
+  if(!code && !desc && !err) return null;
+  const c = String(code || err || "").toLowerCase(), d = String(desc || "").toLowerCase();
+  if(c === "otp_expired" || /expired|invalid/.test(d))
+    return "Esse link de acesso já expirou ou já foi usado. Cada pedido novo invalida os anteriores: peça outro e toque no link do e-mail MAIS RECENTE, logo em seguida.";
+  return "O login pelo link falhou: " + (desc || code || err);
+}
 async function boot(){
   wireHeader(); wireTabs(); wireConfig(); wireCamera();
+  AUTH_ERR = authErrorFromUrl();
+  if(AUTH_ERR){
+    let after = null; try{ after = localStorage.getItem("racha.after") || new URLSearchParams(location.search).get("to"); }catch(_){}
+    history.replaceState(null, "", location.pathname + location.search + "#" + (after === "casal" ? "casal" : "grupos"));
+  }
   // chegou voltando de um link de login? (token no hash, ou code na query) → depois do login, cai nos Grupos
   let cameFromAuth = /access_token=|[?&]code=/.test(location.hash + location.search);
   adoptConfigFromLink();
@@ -138,7 +154,10 @@ async function boot(){
         route();
       });
     }catch(e){ console.error("supabase init falhou", e); INIT_ERR = e?.message || String(e); }   // não derruba a aba Racha
+    if(cameFromAuth && !ME && !AUTH_ERR) AUTH_ERR = "O link de acesso chegou, mas o login não se completou. Peça um novo link e toque no e-mail mais recente.";
   }
+  if(AUTH_ERR && !ME){ let after = null; try{ after = localStorage.getItem("racha.after"); }catch(_){}
+    if(after === "casal" && !/^#\/?casal/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search + "#casal"); }
   paintAcct(); route();
 }
 // tenta (re)inicializar o cliente; usado no login pra dar o motivo real se falhar
@@ -1223,6 +1242,7 @@ function renderLogin(where){
     <h2>${where === "casal" ? "Entrar no Casal" : "Entrar nos Grupos"}</h2>
     <p class="mut">${where === "casal" ? "As contas de vocês dois ficam guardadas na nuvem, iguais em qualquer aparelho. " : ""}Coloque seu e-mail; mandamos um link de acesso. Sem senha.</p>
     ${INIT_ERR ? `<div class="banner warn">${esc(INIT_ERR)}</div>` : ""}
+    ${AUTH_ERR ? `<div class="banner warn">${esc(AUTH_ERR)}</div>` : ""}
     <label class="fld"><span>Seu e-mail</span><input id="loginEmail" type="email" inputmode="email" placeholder="voce@email.com" autocomplete="email"></label>
     <button class="btn block" id="loginBtn">Enviar acesso por e-mail</button>
     <p class="sm mut" id="loginMsg" style="margin-top:10px"></p>
