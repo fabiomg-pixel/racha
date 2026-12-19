@@ -73,14 +73,11 @@ export async function currentUser(){
 export function onAuthChange(cb){
   return sb().auth.onAuthStateChange((_e, session) => cb(session?.user || null));
 }
-// Um e-mail = uma conta. O Gmail ignora pontos e o que vem depois de "+", então "fabio.gomes@gmail.com" e
-// "fabiogomes@gmail.com" caem na mesma caixa, mas o Supabase criaria duas contas (e dois casais). Normaliza antes.
+// Usa o e-mail exatamente como digitado (só tira espaços e põe em minúsculas). NÃO tira pontos nem "+tag" do
+// Gmail: a conta de cada um no Supabase é a do endereço com que se cadastrou (ex.: fabio.gomes@gmail.com), e
+// reescrever o endereço fazia o login cair numa conta diferente da que tem os dados.
 export function normalizeEmail(raw){
-  const e = String(raw || "").trim().toLowerCase();
-  const at = e.lastIndexOf("@"); if(at < 1) return e;
-  let local = e.slice(0, at), dom = e.slice(at + 1);
-  if(dom === "gmail.com" || dom === "googlemail.com"){ local = local.split("+")[0].replace(/\./g, ""); dom = "gmail.com"; }
-  return local + "@" + dom;
+  return String(raw || "").trim().toLowerCase();
 }
 export async function sendMagicLink(email){
   // o link de retorno carrega a conexão (igual ao convite) E o alvo do convite (#join) —

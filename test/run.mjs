@@ -348,11 +348,11 @@ ok("só o que já venceu entra no saldo; a série sobrevive à ida e volta da nu
   assert.deepEqual(cloud.entries[0].series, ps[1].series);
 });
 
-ok("normalizeEmail: ponto e +tag no Gmail não criam outra conta", () => {
-  assert.equal(normalizeEmail(" Fabio.Gomes@Gmail.com "), "fabiogomes@gmail.com");
-  assert.equal(normalizeEmail("fabiogomes+racha@gmail.com"), "fabiogomes@gmail.com");
-  assert.equal(normalizeEmail("f.a.b@googlemail.com"), "fab@gmail.com");
-  assert.equal(normalizeEmail("Fabio.Gomes@biof.ufrj.br"), "fabio.gomes@biof.ufrj.br");   // fora do Gmail o ponto conta
+ok("normalizeEmail: respeita o e-mail digitado (pontos e +tag ficam), só minúsculas e sem espaços", () => {
+  assert.equal(normalizeEmail(" Fabio.Gomes@Gmail.com "), "fabio.gomes@gmail.com");
+  assert.equal(normalizeEmail("fabiogomes@gmail.com"), "fabiogomes@gmail.com");
+  assert.equal(normalizeEmail("fabiogomes+racha@gmail.com"), "fabiogomes+racha@gmail.com");
+  assert.equal(normalizeEmail("Fabio.Gomes@biof.ufrj.br"), "fabio.gomes@biof.ufrj.br");
   assert.equal(normalizeEmail("sem-arroba"), "sem-arroba");
 });
 
