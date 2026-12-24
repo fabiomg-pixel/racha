@@ -1,13 +1,16 @@
 # Mantém o projeto grátis do Supabase acordado. O plano grátis pausa o projeto depois de
-# 7 dias sem uso; esta rotina faz uma consulta pequena ao banco a cada 3 dias.
-# Se a consulta falhar (projeto já pausado ou fora do ar), o job fica vermelho e o GitHub
-# manda e-mail avisando — aí é só reativar no painel do Supabase.
+# ~7 dias de pouca atividade, e o Supabase diz que "alguns pedidos ao banco por dia" costumam
+# bastar. Por isso esta rotina roda 4x por dia:
+#   1) chama a função ping() (migração 0007), que GRAVA a hora do ping numa tabela;
+#   2) se a 0007 ainda não foi rodada, cai pra uma leitura em profiles (consulta real no banco).
+# Se o banco não responder, o job fica vermelho e o GitHub manda e-mail — aí é só reativar
+# no painel do Supabase.
 name: Supabase keep-alive
 
 on:
   schedule:
-    - cron: "17 12 */3 * *"   # a cada 3 dias, 09:17 em Brasília
-  workflow_dispatch: {}        # botão "Run workflow" pra testar na hora
+    - cron: "17 */6 * * *"   # a cada 6 horas
+  workflow_dispatch: {}      # botão "Run workflow" pra testar na hora
 
 permissions:
   actions: write   # pra religar o próprio agendamento (ver último passo)
@@ -18,17 +21,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Consulta o banco com a chave anon pública (a mesma que o app usa)
+      - name: Escreve (ping) ou lê no banco com a chave anon pública (a mesma que o app usa)
         run: |
           URL=$(grep -o 'url: "https://[^"]*' js/db.js | head -1 | cut -d'"' -f2)
           KEY=$(grep -o 'anon: "[^"]*' js/db.js | head -1 | cut -d'"' -f2)
           test -n "$URL" && test -n "$KEY"
+          H=(-H "apikey: $KEY" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json")
           for i in 1 2 3; do
-            code=$(curl -s -o /tmp/out -w '%{http_code}' -m 30 \
-              "$URL/rest/v1/profiles?select=id&limit=1" \
-              -H "apikey: $KEY" -H "Authorization: Bearer $KEY" || echo 000)
-            echo "tentativa $i: HTTP $code"
+            code=$(curl -s -o /tmp/out -w '%{http_code}' -m 30 -X POST "$URL/rest/v1/rpc/ping" "${H[@]}" -d '{}' || echo 000)
+            echo "tentativa $i: ping() → HTTP $code $(head -c 120 /tmp/out)"
             [ "$code" = "200" ] && exit 0
+            if [ "$code" = "404" ]; then   # 0007 ainda não rodada: lê uma tabela real
+              code=$(curl -s -o /tmp/out -w '%{http_code}' -m 30 "$URL/rest/v1/profiles?select=id&limit=1" "${H[@]}" || echo 000)
+              echo "::warning::Função ping() não existe — rode supabase/migrations/0007_keepalive.sql no SQL Editor. Leitura em profiles → HTTP $code"
+              [ "$code" = "200" ] && exit 0
+            fi
             sleep 20
           done
           echo "::error::O Supabase não respondeu. Provavelmente pausado: reative em https://supabase.com/dashboard/project/$(echo "$URL" | sed 's#https://##; s#\..*##')"
