@@ -14,7 +14,7 @@ import { pushStatus, enablePush, disablePush } from "./push.js";
 import { parseMoney, brl } from "./money.js";
 import { buildExpense, entryNet, ledgerBalances, coupleSummary, createStore, removeEntry, toRpcPayload, ledgerFromCloud, expandSeries, dueEntries, countUntil, addDays, todayISO, encodePlace, placeText, parseSeries } from "./model.js";
 
-const APP_VERSION = "v41";   // acompanha o CACHE de sw.js: suba os dois juntos. Aparece ao lado do logo pra saber o que carregou.
+const APP_VERSION = "v42";   // acompanha o CACHE de sw.js: suba os dois juntos. Aparece ao lado do logo pra saber o que carregou.
 const $ = s => document.querySelector(s);
 const app = $("#app");
 if($("#appVer")) $("#appVer").textContent = APP_VERSION;
@@ -1232,7 +1232,7 @@ function authError(e){
   // erro de rede (Safari: "Load failed"; Chrome: "Failed to fetch"; Firefox: "NetworkError"): o pedido nem chegou ao Supabase
   if(/load failed|failed to fetch|networkerror|network request failed/.test(low))
     return "Não consegui falar com o servidor (Supabase). Confira a internet; se ela estiver ok, o projeto do Supabase provavelmente está pausado — reative em supabase.com → seu projeto → Restore.";
-  if(/rate limit|too many|429/.test(low) || status === 429) return "Muitos pedidos seguidos. Espere ~1 min e tente de novo.";
+  if(/rate limit|too many|429/.test(low) || status === 429) return "Limite de e-mails do Supabase atingido. Com o e-mail embutido do Supabase são só 2 por hora para o app todo, então pode levar até 1 hora. Use o link do e-mail MAIS RECENTE que já chegou (cada pedido novo invalida os anteriores). Para acabar com o limite, configure SMTP próprio no Supabase.";
   if(/sending|smtp|magic link email|confirmation email/.test(low) || status === 500 || status === 502 || status === 504 || !s)
     return "O Supabase não conseguiu ENVIAR o e-mail — quase sempre é o SMTP recusando. Veja Logs → Auth (erro 535 = senha de app errada). Pra logar já: desligue o 'custom SMTP' e use o link.";
   return s;
